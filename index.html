@@ -294,11 +294,17 @@
       </div>
     </aside>
 
-    <nav class="tabs">
-      <button class="tab" data-view="ride" aria-current="page"><svg><use href="#i-gauge"/></svg>Conta km</button>
-      <button class="tab" data-view="map"><svg><use href="#i-map"/></svg>Mappa</button>
-      <button class="tab" data-view="history"><svg><use href="#i-list"/></svg>Uscite</button>
-      <button class="tab" data-view="more"><svg><use href="#i-user"/></svg>Profilo</button>
+    <nav class="tabs" id="tabs" aria-label="Sezioni">
+      <span class="tab-glow" id="tab-glow" aria-hidden="true"></span>
+      <button class="tab" data-view="ride" aria-current="page"><span class="tab-icon"><svg><use href="#i-gauge"/></svg><span class="tab-badge" id="badge-ride" hidden></span></span><span class="tab-label">Conta km</span></button>
+      <button class="tab" data-view="map"><span class="tab-icon"><svg><use href="#i-map"/></svg><span class="tab-dot" id="badge-map" hidden></span></span><span class="tab-label">Mappa</span></button>
+      <button class="tab-fab" id="btn-fab" data-state="idle" aria-label="Avvia l'uscita">
+        <svg class="fab-ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="fab-ring-track" cx="32" cy="32" r="29"/><circle class="fab-ring-fill" id="fab-ring" cx="32" cy="32" r="29" pathLength="100"/></svg>
+        <svg class="fab-icon fab-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+        <svg class="fab-icon fab-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
+      </button>
+      <button class="tab" data-view="history"><span class="tab-icon"><svg><use href="#i-list"/></svg></span><span class="tab-label">Uscite</span></button>
+      <button class="tab" data-view="more"><span class="tab-icon"><svg><use href="#i-user"/></svg><span class="tab-dot tab-dot-warn" id="badge-more" hidden></span></span><span class="tab-label">Profilo</span></button>
     </nav>
   </div>
 

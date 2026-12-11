@@ -452,6 +452,9 @@ body {
 
 /* Velocità: pulsa quando cambia, si illumina in movimento */
 .speed-value { transition: text-shadow .6s, color .3s; }
+/* La cifra della velocità non si muove: larghezza fissa delle cifre, nessuno zoom quando cambia */
+#speed, #map-speed { font-variant-numeric: tabular-nums; display: inline-block; min-width: 2ch; text-align: center; }
+#speed.bump { animation: none; }
 #view-ride[data-moving="1"] .speed-value { text-shadow: 0 0 42px color-mix(in srgb, var(--accent) 55%, transparent); }
 .bump { animation: bump .32s cubic-bezier(.3, 1.8, .5, 1); }
 @keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
@@ -904,3 +907,111 @@ body {
 .download-list .row { display: grid; gap: 4px; text-align: left; }
 .download-list .row-title, .download-list .row-sub { display: block; }
 #download { padding-bottom: calc(var(--safe-bottom) + 18px); }
+
+/* ==========================================================================
+   Barra in basso: sospesa, in vetro, con indicatore che scorre e tasto Avvia/Pausa al centro
+   ========================================================================== */
+:root { --bar-h: 66px; --bar-space: calc(var(--bar-h) + var(--safe-bottom) + 16px); }
+
+.tabs {
+  position: absolute; z-index: 900; left: 10px; right: 10px; bottom: calc(var(--safe-bottom) + 8px);
+  height: var(--bar-h); padding: 0 6px;
+  display: grid; grid-template-columns: 1fr 1fr 78px 1fr 1fr; align-items: center;
+  border: 1px solid color-mix(in srgb, #fff 10%, transparent); border-top-color: color-mix(in srgb, #fff 16%, transparent);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: 0 18px 40px -12px rgb(0 0 0 / .6), inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+  transition: height .3s cubic-bezier(.2, .8, .2, 1), transform .35s cubic-bezier(.2, .8, .2, 1), opacity .3s;
+}
+:root[data-theme="sun"] .tabs { background: color-mix(in srgb, var(--bg) 90%, transparent); border-color: var(--line); box-shadow: 0 10px 30px -12px rgb(0 0 0 / .35); }
+
+.tab {
+  position: relative; z-index: 1; height: 100%; min-width: 0; box-shadow: none !important;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .01em;
+  transition: color .25s, transform .12s;
+}
+.tab-icon { position: relative; display: grid; place-items: center; }
+.tab svg { font-size: 25px; transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.tab-label { white-space: nowrap; transition: opacity .25s, max-height .25s; max-height: 16px; overflow: hidden; }
+.tab[aria-current="page"] { color: var(--ink); }
+.tab[aria-current="page"] svg { color: var(--accent); transform: translateY(-1px) scale(1.08); animation: none; }
+
+/* Indicatore della scheda attiva: una pillola luminosa che scorre */
+.tab-glow {
+  position: absolute; z-index: 0; top: 7px; height: calc(100% - 14px); left: 0; width: 0; border-radius: 17px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 6px 18px -6px color-mix(in srgb, var(--accent) 70%, transparent);
+  transition: left .38s cubic-bezier(.3, 1.25, .45, 1), width .38s cubic-bezier(.3, 1.25, .45, 1), top .38s, height .38s;
+  pointer-events: none;
+}
+
+/* Avvisi sulle schede: km in diretta, navigazione attiva, manutenzione da fare */
+.tab-badge {
+  position: absolute; top: -7px; left: 60%; padding: 1px 6px; border-radius: 9px; white-space: nowrap;
+  font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 15px;
+  background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 2px var(--bg);
+}
+.tab-dot { position: absolute; top: -2px; right: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+.tab-dot-warn { background: var(--danger, #ef4444); }
+.tab-dot:not([hidden]) { animation: radar 2.4s ease-out infinite; }
+
+/* Tasto centrale: Avvia, Pausa, Riprendi */
+.tab-fab {
+  position: relative; z-index: 2; justify-self: center; width: 64px; height: 64px; margin-top: -26px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--on-accent);
+  background: radial-gradient(120% 120% at 30% 20%, color-mix(in srgb, #fff 35%, var(--accent)), var(--accent) 55%, color-mix(in srgb, #000 18%, var(--accent)));
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--bg) 85%, transparent), 0 12px 26px -6px color-mix(in srgb, var(--accent) 85%, transparent);
+  transition: transform .15s, box-shadow .3s, background .3s;
+}
+.tab-fab:active { transform: scale(.92); }
+.tab-fab svg.fab-icon { position: absolute; width: 28px; height: 28px; fill: currentColor; stroke: none; transition: opacity .2s, transform .3s cubic-bezier(.3, 1.6, .5, 1); }
+.tab-fab .fab-pause { opacity: 0; transform: scale(.5) rotate(-90deg); }
+.tab-fab[data-state="running"] .fab-play { opacity: 0; transform: scale(.5) rotate(90deg); }
+.tab-fab[data-state="running"] .fab-pause { opacity: 1; transform: none; }
+.tab-fab[data-state="paused"] { animation: breathe 2.2s ease-in-out infinite; }
+.tab-fab svg.fab-ring { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); fill: none; stroke: none; transform: rotate(-90deg); pointer-events: none; }
+.fab-ring circle { fill: none; stroke-width: 3; stroke-linecap: round; }
+.fab-ring-track { stroke: transparent; }
+.fab-ring-fill { stroke: var(--accent); stroke-dasharray: 0 100; transition: stroke-dasharray .6s ease-out; }
+.tab-fab[data-state="running"] .fab-ring-track, .tab-fab[data-state="paused"] .fab-ring-track { stroke: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* Scorrendo un elenco verso il basso la barra si fa piccola; tornando su si riapre */
+.tabs.compact { height: 52px; }
+.tabs.compact .tab-label { opacity: 0; max-height: 0; }
+.tabs.compact .tab-fab { width: 54px; height: 54px; margin-top: -14px; }
+
+/* Il contenuto scorre dietro la barra: spazio in fondo per non coprirlo */
+.view.scroll { padding-bottom: calc(var(--bar-space) + 8px); }
+#view-ride { padding-bottom: calc(var(--bar-space) + 26px); }
+.map-strip { bottom: calc(var(--bar-space) + 4px); }
+.map-locate { bottom: calc(var(--bar-space) + 70px); }
+.map-attr { bottom: calc(var(--bar-space) - 6px); }
+.preview { padding-bottom: calc(var(--bar-space) + 6px) !important; }
+
+/* Telefono in orizzontale e computer: barra verticale a sinistra, stesso stile */
+@media (orientation: landscape) and (max-height: 560px) {
+  :root { --bar-space: 0px; }
+  .tabs {
+    position: fixed; left: 8px; top: 8px; bottom: 8px; right: auto; width: 76px; height: auto; padding: 8px 0;
+    grid-template-columns: 1fr; grid-template-rows: 1fr 1fr 78px 1fr 1fr;
+  }
+  #app { padding-left: 92px; }
+  .tab-fab { margin-top: 0; width: 56px; height: 56px; }
+  .tab-glow { left: 7px !important; width: calc(100% - 14px) !important; }
+}
+@media (min-width: 1100px) and (min-height: 640px) {
+  :root { --bar-space: 0px; }
+  .tabs {
+    position: relative; left: auto; right: auto; bottom: auto; margin: 10px 0 10px 10px; height: auto; padding: 10px 0;
+    grid-template-columns: 1fr; grid-template-rows: repeat(5, 76px); grid-auto-rows: 76px; align-content: start;
+  }
+  .tab-fab { margin-top: 0; width: 58px; height: 58px; }
+  .tab-glow { left: 8px !important; width: calc(100% - 16px) !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-glow, .tabs, .fab-icon { transition: none; }
+  .tab-fab[data-state="paused"], .tab-dot:not([hidden]) { animation: none; }
+}
+.tab-fab[data-state="idle"] .fab-ring { display: none; }
