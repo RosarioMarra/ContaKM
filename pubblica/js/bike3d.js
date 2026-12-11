@@ -96,11 +96,12 @@
     return S;
   }
 
+  let contactTexture = null;
   const LIFT = -0.5; // la scena ha il centro a metà altezza: il suolo è a y = -0,5
 
   const v3 = (p, z = 0) => new THREE.Vector3(p[0], p[1], p.length > 2 ? p[2] : z);
 
-  function tube(a, b, r, mat, seg = 14) {
+  function tube(a, b, r, mat, seg = 22) {
     const from = a.isVector3 ? a : v3(a);
     const to = b.isVector3 ? b : v3(b);
     const dir = to.clone().sub(from);
@@ -112,7 +113,7 @@
 
   function curve(points, r, mat, segments = 40) {
     const path = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : v3(p))));
-    return new THREE.Mesh(new THREE.TubeGeometry(path, segments, r, 12, false), mat);
+    return new THREE.Mesh(new THREE.TubeGeometry(path, segments, r, 16, false), mat);
   }
 
   function box(w, h, d, mat, at, rotZ = 0) {
@@ -223,24 +224,93 @@
     return t;
   }
 
+  /** Rumore fine su tela: base per scaglie della vernice, pelle della sella e spazzolatura del metallo. */
+  function noiseCanvas(size, paint) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    paint(c.getContext('2d'), size);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+
+  /** Scaglie metalliche sotto il trasparente: una mappa di normali che luccica in modo diverso a ogni angolo. */
+  function flakeTexture() {
+    const t = noiseCanvas(256, (x, n) => {
+      const img = x.createImageData(n, n);
+      for (let i = 0; i < n * n; i++) {
+        img.data[i * 4] = 128 + (Math.random() - 0.5) * 90;
+        img.data[i * 4 + 1] = 128 + (Math.random() - 0.5) * 90;
+        img.data[i * 4 + 2] = 255;
+        img.data[i * 4 + 3] = 255;
+      }
+      x.putImageData(img, 0, 0);
+    });
+    t.repeat.set(6, 6);
+    return t;
+  }
+
+  /** Grana della similpelle per sella e manopole (rilievo). */
+  function grainTexture() {
+    const t = noiseCanvas(128, (x, n) => {
+      x.fillStyle = '#808080';
+      x.fillRect(0, 0, n, n);
+      for (let i = 0; i < 1400; i++) {
+        const g = 90 + Math.random() * 80;
+        x.fillStyle = `rgb(${g},${g},${g})`;
+        x.beginPath();
+        x.arc(Math.random() * n, Math.random() * n, 0.6 + Math.random() * 1.6, 0, Math.PI * 2);
+        x.fill();
+      }
+    });
+    t.repeat.set(4, 4);
+    return t;
+  }
+
+  /** Spazzolatura dell'alluminio: righe sottili lungo il pezzo, usate come ruvidità. */
+  function brushedTexture() {
+    const t = noiseCanvas(256, (x, n) => {
+      x.fillStyle = '#5a5a5a';
+      x.fillRect(0, 0, n, n);
+      for (let i = 0; i < 900; i++) {
+        const g = 60 + Math.random() * 90;
+        x.fillStyle = `rgba(${g},${g},${g},0.55)`;
+        x.fillRect(Math.random() * n, 0, 1, n);
+      }
+    });
+    return t;
+  }
+
   function makeMaterials(color) {
     const std = (c, metalness, roughness) => new THREE.MeshStandardMaterial({ color: c, metalness, roughness });
     const glow = (c, i) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
+    const brushed = brushedTexture();
+    const grain = grainTexture();
+    // Alluminio spazzolato: riflesso allungato lungo il pezzo (anisotropia), come cerchi e manubri veri
+    const alu = (c, rough) => new THREE.MeshPhysicalMaterial({
+      color: c, metalness: 1, roughness: rough, roughnessMap: brushed, anisotropy: 0.65, anisotropyRotation: Math.PI / 2,
+    });
     return {
-      // Vernice con trasparente lucido sopra, come un telaio vero
-      frame: new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }),
-      metal: std(0xc8d0d8, 0.9, 0.25),
-      spoke: std(0xaab4bf, 0.8, 0.35),
-      dark: std(0x23282f, 0.2, 0.6),
+      // Vernice metallizzata: scaglie che luccicano sotto un trasparente lucidissimo, come un telaio vero
+      frame: new THREE.MeshPhysicalMaterial({
+        color, metalness: 0.55, roughness: 0.4, normalMap: flakeTexture(), normalScale: new THREE.Vector2(0.22, 0.22),
+        clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.15, side: THREE.DoubleSide,
+      }),
+      metal: alu(0xb9c0c7, 0.36),
+      spoke: new THREE.MeshPhysicalMaterial({ color: 0xc4ccd4, metalness: 1, roughness: 0.2 }),
+      // Plastiche e verniciature scure satinate
+      dark: new THREE.MeshPhysicalMaterial({ color: 0x202429, metalness: 0.15, roughness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.4 }),
       // Pezzi con materiale proprio: lampeggiano da soli quando si fa manutenzione.
-      tire: Object.assign(std(0x1b1f24, 0, 0.85), { bumpMap: treadTexture(), bumpScale: 0.6 }),
-      brake: std(0xd5dbe2, 0.9, 0.2),
+      // Gomma: nero caldo, opaca, con il leggero velo chiaro della mescola vista di taglio
+      tire: new THREE.MeshPhysicalMaterial({ color: 0x17191b, metalness: 0, roughness: 0.78, sheen: 0.45, sheenRoughness: 0.75, sheenColor: new THREE.Color(0x3a3d40), bumpMap: treadTexture(), bumpScale: 0.6 }),
+      brake: new THREE.MeshPhysicalMaterial({ color: 0xdfe4ea, metalness: 1, roughness: 0.18, anisotropy: 0.5 }),
       caliper: std(0x2a2f36, 0.5, 0.4),
-      chain: std(0x8d969f, 0.85, 0.35),
+      chain: new THREE.MeshPhysicalMaterial({ color: 0x9aa3ac, metalness: 1, roughness: 0.3 }),
       battery: std(0x1f242b, 0.35, 0.45),
       motor: std(0x30363e, 0.6, 0.35),
-      saddle: std(0x23282f, 0.1, 0.7),
-      bar: std(0xc8d0d8, 0.9, 0.25),
+      // Sella in similpelle: grana in rilievo e un velo morbido sui bordi
+      saddle: new THREE.MeshPhysicalMaterial({ color: 0x1b1e22, metalness: 0, roughness: 0.55, bumpMap: grain, bumpScale: 0.35, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0x5b6570), clearcoat: 0.25, clearcoatRoughness: 0.5 }),
+      bar: alu(0xc3c9cf, 0.3),
       bell: std(0xe8ecf0, 1, 0.15),
       spring: std(0xff7a1a, 0.6, 0.3),
       tan: std(0xb98a5a, 0, 0.8),
@@ -249,7 +319,7 @@
       cable: std(0x15181c, 0.1, 0.5),
       decal: new THREE.MeshStandardMaterial({ map: logoTexture(), transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
       blueKnob: std(0x2f7fd0, 0.4, 0.35),
-      rubber: std(0x2b3036, 0, 0.9),
+      rubber: new THREE.MeshPhysicalMaterial({ color: 0x24282d, metalness: 0, roughness: 0.85, bumpMap: grain, bumpScale: 0.5, sheen: 0.3, sheenColor: new THREE.Color(0x40464d) }),
       bottle: new THREE.MeshPhysicalMaterial({ color: 0xe9eef3, roughness: 0.35, transmission: 0.25, thickness: 0.02 }),
       lamp: glow(0xfff3c4, 0.9),
       tail: glow(0xff3b3b, 0.9),
@@ -257,9 +327,9 @@
       led: glow(0x34d399, 1),
       // Parafanghi in plastica nera opaca
       fender: new THREE.MeshStandardMaterial({ color: 0x15181c, metalness: 0, roughness: 0.88, side: THREE.DoubleSide }),
-      pedal: std(0x2c3138, 0.75, 0.35),
+      pedal: alu(0x30353c, 0.4),
       rd: std(0x3b4048, 0.75, 0.28),
-      rdSilver: std(0xd9dee4, 1, 0.18),
+      rdSilver: alu(0xdfe4ea, 0.2),
       phone: new THREE.MeshBasicMaterial({ map: phoneTexture(), toneMapped: false }),
       mirror: std(0xdfe8f2, 1, 0.04),
     };
@@ -1310,6 +1380,31 @@
       }
     }
 
+    // Ombre di contatto: dove la gomma tocca terra il pavimento è più scuro (la bici sembra appoggiata, non sospesa)
+    {
+      contactTexture ??= (() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const x = c.getContext('2d');
+        const g = x.createRadialGradient(32, 32, 1, 32, 32, 32);
+        g.addColorStop(0, 'rgba(0,0,0,.75)');
+        g.addColorStop(0.45, 'rgba(0,0,0,.35)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = g;
+        x.fillRect(0, 0, 64, 64);
+        return new THREE.CanvasTexture(c);
+      })();
+      const contactMat = new THREE.MeshBasicMaterial({ map: contactTexture, transparent: true, depthWrite: false });
+      for (const [x, r] of [[rear.x, rearR], [front.x, S.R]]) {
+        const blob = new THREE.Mesh(new THREE.PlaneGeometry(r * 0.9, Math.max(0.09, S.tire * 3.2)), contactMat);
+        blob.rotation.x = -Math.PI / 2;
+        blob.position.set(x, -S.tire + 0.0015, 0);
+        blob.renderOrder = -1;
+        blob.userData.noShadow = true;
+        bike.add(blob);
+      }
+    }
+
     bike.position.y = LIFT + S.tire;
     return { bike, parts, crank, pedals, extra, S, moveChain, ringR };
   }
@@ -1439,7 +1534,7 @@
    */
   function studioEnvironment(renderer) {
     const env = new THREE.Scene();
-    const geo = new THREE.SphereGeometry(10, 32, 16);
+    const geo = new THREE.SphereGeometry(10, 64, 32);
     const colors = [];
     const top = new THREE.Color(0xf4f8ff);
     const horizon = new THREE.Color(0x8ea4bd);
@@ -1452,8 +1547,17 @@
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     env.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-    for (const [x, y, z, w, h] of [[2, 6, 4, 7, 3], [-7, 2.5, -1, 3, 4]]) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    // Come in uno studio fotografico: softbox grande dall'alto, luce calda principale, strisce sottili ai lati
+    // che disegnano i riflessi lunghi sui tubi, controluce freddo dietro. Valori sopra 1 = luci vere (HDR).
+    const lights = [
+      [0, 8.5, 0.5, 9, 5, [2.2, 2.2, 2.2]],
+      [5, 4, 5, 4, 3, [2.8, 2.6, 2.35]],
+      [-6.5, 2.2, 3, 0.8, 7, [2.6, 2.7, 2.85]],
+      [6.5, 2.2, -3, 0.8, 7, [2.2, 2.3, 2.45]],
+      [-5, 3, -6, 5, 2.4, [1.2, 1.6, 2.1]],
+    ];
+    for (const [x, y, z, w, h, rgb] of lights) {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), side: THREE.DoubleSide }));
       panel.position.set(x, y, z);
       panel.lookAt(0, 0, 0);
       env.add(panel);
@@ -1497,14 +1601,14 @@
     renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     renderer.domElement.style.touchAction = 'none';
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.95;
     container.append(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.environment = studioEnvironment(renderer);
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 0.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 0.35));
+    const sun = new THREE.DirectionalLight(0xfff4e6, 1.9);
     sun.position.set(2, 3, 2.5);
     const rimLight = new THREE.DirectionalLight(0x88ccff, 0.9);
     rimLight.position.set(-3, 1.5, -2);
@@ -1515,10 +1619,10 @@
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.mapSize.set(2048, 2048);
       Object.assign(sun.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.5, far: 8 });
       sun.shadow.bias = -0.0005;
-      sun.shadow.radius = 4;
+      sun.shadow.radius = 6;
     }
 
     const mat = makeMaterials(options.color || '#38bdf8');
@@ -1576,7 +1680,7 @@
         built.bike.traverse((o) => o.geometry?.dispose());
       }
       built = buildBike(style, mat, electric);
-      if (shadows) built.bike.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      if (shadows) built.bike.traverse((o) => { if (o.isMesh && !o.userData.noShadow) o.castShadow = true; });
       turntable.add(built.bike);
     }
     rebuild();

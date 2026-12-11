@@ -237,6 +237,24 @@
   }
 
   let lastSpeedText = '0';
+  // Velocità mostrata: filtrata, cambia cifra solo quando la differenza è reale (niente sfarfallio del GPS)
+  let smoothKmh = 0;
+  let shownKmh = 0;
+  let smoothAt = 0;
+
+  function stableSpeed(kmhNow) {
+    const now = performance.now();
+    const dt = smoothAt ? Math.min(3, (now - smoothAt) / 1000) : 1;
+    smoothAt = now;
+    if (kmhNow < 1) {
+      smoothKmh = kmhNow;
+      shownKmh = 0;
+      return 0;
+    }
+    smoothKmh += (kmhNow - smoothKmh) * (1 - Math.exp(-dt / 1.2));
+    if (Math.abs(smoothKmh - shownKmh) >= 0.75) shownKmh = Math.round(smoothKmh);
+    return shownKmh;
+  }
   let lastKmStep = Math.floor(ride.distanceM / 1000);
 
   /** Piccolo colpo d'occhio quando cambia la velocità: il numero "pulsa" una volta. */
@@ -272,12 +290,11 @@
   }
 
   function render() {
-    const speed = String(Math.round(ride.speedMs * 3.6));
-    if (speed !== lastSpeedText && ride.state === 'running') bump($('speed'));
+    const speed = String(stableSpeed(ride.speedMs * 3.6));
     lastSpeedText = speed;
-    $('speed').textContent = speed;
-    $('map-speed').textContent = speed;
-    renderGauge(ride.speedMs * 3.6);
+    if ($('speed').textContent !== speed) $('speed').textContent = speed;
+    if ($('map-speed').textContent !== speed) $('map-speed').textContent = speed;
+    renderGauge(Math.max(0, smoothKmh));
     $('speed-note').textContent =
       ride.state === 'paused' ? '· in pausa' : ride.state === 'running' && !ride.moving ? '· fermo' : '';
     $('stat-distance').textContent = km(ride.distanceM);
@@ -301,7 +318,89 @@
     if (kmStep > lastKmStep && ride.state === 'running') celebrateKm(kmStep);
     lastKmStep = kmStep;
     renderDashLive();
+    renderTabs();
     updateWidgets();
+  }
+
+  // ---------- Barra in basso ----------
+
+  /** La pillola luminosa scorre sotto la scheda attiva (in orizzontale e sul computer in verticale). */
+  function moveTabGlow() {
+    const tab = document.querySelector('.tab[aria-current="page"]');
+    const glow = $('tab-glow');
+    if (!tab || !glow) return;
+    const vertical = getComputedStyle($('tabs')).gridTemplateRows.split(' ').length > 1;
+    if (vertical) {
+      glow.style.top = `${tab.offsetTop + 4}px`;
+      glow.style.height = `${tab.offsetHeight - 8}px`;
+    } else {
+      glow.style.top = '';
+      glow.style.height = '';
+      glow.style.left = `${tab.offsetLeft + 4}px`;
+      glow.style.width = `${tab.offsetWidth - 8}px`;
+    }
+  }
+
+  /** Tasto centrale e avvisi sulle schede, in diretta durante l'uscita. */
+  function renderTabs() {
+    const fab = $('btn-fab');
+    if (!fab) return;
+    fab.dataset.state = ride.state;
+    fab.setAttribute('aria-label', ride.state === 'running' ? 'Metti in pausa' : ride.state === 'paused' ? "Riprendi l'uscita" : "Avvia l'uscita");
+    const kmPart = ride.state === 'idle' ? 0 : ((ride.distanceM % 1000) / 1000) * 100;
+    $('fab-ring').style.strokeDasharray = `${kmPart.toFixed(1)} 100`;
+    const current = document.querySelector('.tab[aria-current="page"]')?.dataset.view;
+    const badge = $('badge-ride');
+    const showKm = ride.state !== 'idle' && current !== 'ride';
+    badge.hidden = !showKm;
+    if (showKm) badge.textContent = km(ride.distanceM);
+    $('badge-map').hidden = !nav || current === 'map';
+    $('badge-more').hidden = !maintDue;
+  }
+
+  /** Manutenzione da fare sulla bici in uso: si ricalcola solo quando cambiano uscite o bici. */
+  let maintDue = false;
+  function refreshMaintDue() {
+    const b = bikeList.length ? activeBike() : null;
+    maintDue = Boolean(b) && bikeLib.dueItems(b, store.loadHistory(), bikeList).length > 0;
+    if ($('badge-more')) $('badge-more').hidden = !maintDue;
+  }
+
+  /** Vibrazione breve al tocco (dove il telefono la permette). */
+  const tick = () => {
+    try {
+      navigator.vibrate?.(10);
+    } catch { /* niente */ }
+  };
+
+  function setupTabs() {
+    $('btn-fab').addEventListener('click', () => {
+      tick();
+      if (ride.state === 'running') {
+        $('btn-pause').click();
+        toast('Uscita in pausa');
+      } else if (ride.state === 'paused') {
+        startRide();
+      } else {
+        askCompass();
+        if (document.querySelector('.tab[aria-current="page"]')?.dataset.view !== 'map') showView('ride');
+        startRide();
+      }
+      renderTabs();
+    });
+    document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', tick));
+    // Scorrendo verso il basso la barra si fa piccola, verso l'alto torna grande
+    for (const id of ['view-history', 'view-more']) {
+      let lastY = 0;
+      $(id).addEventListener('scroll', (e) => {
+        const y = e.target.scrollTop;
+        if (Math.abs(y - lastY) < 8) return;
+        $('tabs').classList.toggle('compact', y > lastY && y > 60);
+        lastY = y;
+      }, { passive: true });
+    }
+    window.addEventListener('resize', moveTabGlow);
+    requestAnimationFrame(moveTabGlow);
   }
 
   // ---------- Tachimetro analogico ----------
@@ -1394,6 +1493,7 @@ ${segments}
   /** Tutto quello che mostra le bici: home, elenco in Altro e, se aperta, la scheda della bici. */
   function renderBikes() {
     updateWidgets(true);
+    refreshMaintDue();
     renderBikePick();
     renderBikeList();
     if ($('bike').open) renderBikeSheet();
@@ -1641,7 +1741,7 @@ ${segments}
 
   function renderDashLive() {
     if ($('dash').hidden) return;
-    $('dash-speed').textContent = String(Math.round(ride.speedMs * 3.6));
+    $('dash-speed').textContent = lastSpeedText;
     $('dash-state').textContent = ride.state === 'paused' ? 'In pausa'
       : ride.state === 'running' ? (ride.moving ? 'In uscita' : 'Fermo al semaforo?') : 'Pronta a partire';
     $('dash-state').dataset.state = ride.state;
@@ -2108,6 +2208,9 @@ ${segments}
       if (tab.dataset.view === name) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
+    $('tabs').classList.remove('compact');
+    moveTabGlow();
+    renderTabs();
     if (name === 'map') {
       startGps();
       initMap();
@@ -2192,7 +2295,7 @@ ${segments}
       state: ride.state,
       rideKm: km(ride.distanceM),
       rideTime: duration(ride.movingMs),
-      rideSpeed: String(Math.round(ride.speedMs * 3.6)),
+      rideSpeed: lastSpeedText,
     });
   }
 
@@ -2352,6 +2455,7 @@ ${segments}
 
   function bindEvents() {
     pinPage();
+    setupTabs();
     $('btn-map-save').addEventListener('click', openOfflineSave);
     $('btn-offline-go').addEventListener('click', runOfflineSave);
     $('btn-offline-cancel').addEventListener('click', closeOfflineSave);
