@@ -318,89 +318,7 @@
     if (kmStep > lastKmStep && ride.state === 'running') celebrateKm(kmStep);
     lastKmStep = kmStep;
     renderDashLive();
-    renderTabs();
     updateWidgets();
-  }
-
-  // ---------- Barra in basso ----------
-
-  /** La pillola luminosa scorre sotto la scheda attiva (in orizzontale e sul computer in verticale). */
-  function moveTabGlow() {
-    const tab = document.querySelector('.tab[aria-current="page"]');
-    const glow = $('tab-glow');
-    if (!tab || !glow) return;
-    const vertical = getComputedStyle($('tabs')).gridTemplateRows.split(' ').length > 1;
-    if (vertical) {
-      glow.style.top = `${tab.offsetTop + 4}px`;
-      glow.style.height = `${tab.offsetHeight - 8}px`;
-    } else {
-      glow.style.top = '';
-      glow.style.height = '';
-      glow.style.left = `${tab.offsetLeft + 4}px`;
-      glow.style.width = `${tab.offsetWidth - 8}px`;
-    }
-  }
-
-  /** Tasto centrale e avvisi sulle schede, in diretta durante l'uscita. */
-  function renderTabs() {
-    const fab = $('btn-fab');
-    if (!fab) return;
-    fab.dataset.state = ride.state;
-    fab.setAttribute('aria-label', ride.state === 'running' ? 'Metti in pausa' : ride.state === 'paused' ? "Riprendi l'uscita" : "Avvia l'uscita");
-    const kmPart = ride.state === 'idle' ? 0 : ((ride.distanceM % 1000) / 1000) * 100;
-    $('fab-ring').style.strokeDasharray = `${kmPart.toFixed(1)} 100`;
-    const current = document.querySelector('.tab[aria-current="page"]')?.dataset.view;
-    const badge = $('badge-ride');
-    const showKm = ride.state !== 'idle' && current !== 'ride';
-    badge.hidden = !showKm;
-    if (showKm) badge.textContent = km(ride.distanceM);
-    $('badge-map').hidden = !nav || current === 'map';
-    $('badge-more').hidden = !maintDue;
-  }
-
-  /** Manutenzione da fare sulla bici in uso: si ricalcola solo quando cambiano uscite o bici. */
-  let maintDue = false;
-  function refreshMaintDue() {
-    const b = bikeList.length ? activeBike() : null;
-    maintDue = Boolean(b) && bikeLib.dueItems(b, store.loadHistory(), bikeList).length > 0;
-    if ($('badge-more')) $('badge-more').hidden = !maintDue;
-  }
-
-  /** Vibrazione breve al tocco (dove il telefono la permette). */
-  const tick = () => {
-    try {
-      navigator.vibrate?.(10);
-    } catch { /* niente */ }
-  };
-
-  function setupTabs() {
-    $('btn-fab').addEventListener('click', () => {
-      tick();
-      if (ride.state === 'running') {
-        $('btn-pause').click();
-        toast('Uscita in pausa');
-      } else if (ride.state === 'paused') {
-        startRide();
-      } else {
-        askCompass();
-        if (document.querySelector('.tab[aria-current="page"]')?.dataset.view !== 'map') showView('ride');
-        startRide();
-      }
-      renderTabs();
-    });
-    document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', tick));
-    // Scorrendo verso il basso la barra si fa piccola, verso l'alto torna grande
-    for (const id of ['view-history', 'view-more']) {
-      let lastY = 0;
-      $(id).addEventListener('scroll', (e) => {
-        const y = e.target.scrollTop;
-        if (Math.abs(y - lastY) < 8) return;
-        $('tabs').classList.toggle('compact', y > lastY && y > 60);
-        lastY = y;
-      }, { passive: true });
-    }
-    window.addEventListener('resize', moveTabGlow);
-    requestAnimationFrame(moveTabGlow);
   }
 
   // ---------- Tachimetro analogico ----------
@@ -1493,7 +1411,6 @@ ${segments}
   /** Tutto quello che mostra le bici: home, elenco in Altro e, se aperta, la scheda della bici. */
   function renderBikes() {
     updateWidgets(true);
-    refreshMaintDue();
     renderBikePick();
     renderBikeList();
     if ($('bike').open) renderBikeSheet();
@@ -2208,9 +2125,6 @@ ${segments}
       if (tab.dataset.view === name) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
-    $('tabs').classList.remove('compact');
-    moveTabGlow();
-    renderTabs();
     if (name === 'map') {
       startGps();
       initMap();
@@ -2455,7 +2369,6 @@ ${segments}
 
   function bindEvents() {
     pinPage();
-    setupTabs();
     $('btn-map-save').addEventListener('click', openOfflineSave);
     $('btn-offline-go').addEventListener('click', runOfflineSave);
     $('btn-offline-cancel').addEventListener('click', closeOfflineSave);
